@@ -387,6 +387,7 @@ local function Build()
 		Check(frame, "desaturate", "Black & white map", "Removes the map's colours, so the colour above tints it evenly."),
 		Check(frame, "showExplored", "Show explored areas", "Draws the parts of the zone you have discovered."),
 		Check(frame, "fogOnly", "Fog of war", "Only the areas you have explored are drawn, as in Diablo. Zones without explore data are drawn whole."),
+		Check(frame, "lineMap", "Line map", "Draws the zone as glowing lines instead of the painted map, where Overmap has a line map for it (Elwynn Forest for now)."),
 	})
 
 	-- Column 2: frame and view

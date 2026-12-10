@@ -1,2 +1,4 @@
 *.zip
 .release/
+tools/preview/
+__pycache__/
