@@ -50,6 +50,8 @@ ns.defaults = {
 	showGroup = true,
 	showCorpse = true,
 	showWaypoint = true,
+	showWay = true,
+	showGatherMate = true,
 	showMarks = true,
 	showTrail = false,
 	trailLength = 200,
@@ -1224,6 +1226,76 @@ function Overmap_Mark() ns:AddMark(1) end
 function Overmap_Options() ns:ToggleOptions() end
 
 ---------------------------------------------------------------------------
+-- Waypoint (/way x y [label])
+---------------------------------------------------------------------------
+
+local WAY_ARRIVE = 0.006 -- cleared when you get this close (in map units)
+
+function ns:ClearWay(silent)
+	OvermapDB.way = nil
+	if not silent then Print("waypoint cleared") end
+	ns:CollectSlow()
+end
+
+-- accepts "45.2 67.8", "45.2, 67.8", "#1429 45 67 label", "clear"
+function ns:SetWay(msg)
+	msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if msg == "" then
+		local w = OvermapDB.way
+		if w then Print(("waypoint: %.1f, %.1f%s  (/way clear removes it)"):format(w.x * 100, w.y * 100, w.label and (" " .. w.label) or ""))
+		else Print("/way x y [label] - e.g. /way 45.2 67.8 ore spot") end
+		return
+	end
+	local low = msg:lower()
+	if low == "clear" or low == "reset" or low == "off" then ns:ClearWay() return end
+
+	local mapID
+	local id, after = msg:match("^#(%d+)%s*(.*)$")
+	if id then mapID, msg = tonumber(id), after end
+	mapID = mapID or (C_Map and try(C_Map.GetBestMapForUnit, "player"))
+	if not mapID or issecret(mapID) then Print("your map is not known here.") return end
+
+	local xs, ys, label = msg:gsub(",", " "):match("^([%d%.]+)%s+([%d%.]+)%s*(.*)$")
+	local x, y = tonumber(xs), tonumber(ys)
+	if not (x and y) then Print("/way x y [label] - e.g. /way 45.2 67.8") return end
+	if x > 1 or y > 1 then x, y = x / 100, y / 100 end -- 45.2 means 45.2%
+	if x < 0 or x > 1 or y < 0 or y > 1 then Print("coordinates go from 0 to 100") return end
+
+	OvermapDB.way = { m = mapID, x = x, y = y, label = (label ~= "") and label or nil }
+	local info = try(C_Map.GetMapInfo, mapID)
+	Print(("waypoint set at %.1f, %.1f%s"):format(x * 100, y * 100, info and info.name and (" in " .. info.name) or ""))
+	if mapID == S.mapID then ns:CollectSlow() end
+end
+
+-- clear the waypoint when you reach it
+local function WayTick()
+	local w = OvermapDB and OvermapDB.way
+	if not w then return end
+	local x, y = ns.UnitPos(w.m, "player")
+	if x and (x - w.x) ^ 2 + (y - w.y) ^ 2 < WAY_ARRIVE * WAY_ARRIVE then
+		Print("you have reached your waypoint" .. (w.label and (": " .. w.label) or ""))
+		ns:ClearWay(true)
+	end
+end
+
+-- give /way to Overmap only when no other addon (e.g. TomTom) has it
+local function SlashTaken(cmd)
+	for name in pairs(SlashCmdList) do
+		local i = 1
+		while _G["SLASH_" .. name .. i] do
+			if tostring(_G["SLASH_" .. name .. i]):lower() == cmd then return true end
+			i = i + 1
+		end
+	end
+end
+
+local function RegisterWay()
+	if SlashTaken("/way") then return end
+	SLASH_OVERMAPWAY1 = "/way"
+	SlashCmdList.OVERMAPWAY = function(msg) ns:SetWay(msg) end
+end
+
+---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
 
@@ -1238,6 +1310,7 @@ local HELP = {
 	"/om mark [1-8] [label] - farm mark (raid icon) at your spot",
 	"/om unmark - remove the nearest mark, /om clearmarks - all on this map",
 	"/om cleartrail - clear the walked trail",
+	"/way x y [label] - waypoint (or /om way ...), /way clear - remove it",
 	"/om reset - default settings, /om center - back to the middle",
 }
 
@@ -1340,6 +1413,7 @@ SlashCmdList.OVERMAP = function(msg)
 	elseif cmd == "mark" then
 		local icon, label = rest:match("^(%d)%s*(.*)$")
 		if icon then ns:AddMark(icon, label) else ns:AddMark(1, rest) end
+	elseif cmd == "way" then ns:SetWay(rest)
 	elseif cmd == "unmark" then ns:RemoveNearestMark()
 	elseif cmd == "clearmarks" then ns:ClearMarks()
 	elseif cmd == "cleartrail" then wipe(ns.trail); S.pinsDirty = true; Print("trail cleared")
@@ -1376,7 +1450,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		ns:ApplyAll()
 	elseif event == "PLAYER_LOGIN" then
 		ns:SyncKeyMode()
-		if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.5, RecordTrail) end
+		if C_Timer and C_Timer.NewTicker then
+			C_Timer.NewTicker(0.5, RecordTrail)
+			C_Timer.NewTicker(0.5, WayTick)
+		end
+		RegisterWay()
 		if not OvermapDB.welcomed then
 			OvermapDB.welcomed = true
 			Print("type /om for options, or /om bind TAB to toggle the map with Tab.")

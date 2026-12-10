@@ -424,6 +424,8 @@ local function Build()
 		Check(frame, "showGroup", "Party & raid", "Class-coloured dots for your group."),
 		Check(frame, "showCorpse", "Your corpse"),
 		Check(frame, "showWaypoint", "Map pin"),
+		Check(frame, "showWay", "/way waypoint", "A waypoint you set with /way x y [label]. It clears itself when you get there."),
+		Check(frame, "showGatherMate", "GatherMate2 nodes", "Your saved herb, ore, fishing and treasure spots, if GatherMate2 is installed."),
 		Check(frame, "showMarks", "Farm marks", "Your own marks: /om mark [1-8] [label] or the key binding."),
 		Check(frame, "showTrail", "Walked trail", "Dots where you walked: handy to see which part of a farm route you did."),
 		Slider(frame, "trailLength", "Trail length", 20, 1000, 10, function(v) return v .. " dots" end),

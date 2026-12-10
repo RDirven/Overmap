@@ -106,6 +106,56 @@ P[#P + 1] = { key = "showWaypoint", fn = function(mapID, out)
 	end
 end }
 
+-- Waypoint set with /way x y (or /om way)
+P[#P + 1] = { key = "showWay", fn = function(mapID, out)
+	local w = OvermapDB.way
+	if w and w.m == mapID then
+		add(out, w.x, w.y, {
+			atlas = "Waypoint-MapPin-Tracked", file = ns.DOT, r = 0.3, g = 0.9, b = 1,
+			size = 22, level = 8,
+			title = w.label or "Waypoint",
+			desc = ("%.1f, %.1f  -  /way clear removes it"):format(w.x * 100, w.y * 100),
+		})
+	end
+end }
+
+-- GatherMate2: your saved herb, ore, fishing and treasure nodes
+local gmCache = { mapID = nil, time = 0, list = {} }
+local function GatherMateNodes(mapID)
+	local GM = LibStub and LibStub("AceAddon-3.0", true)
+	GM = GM and GM:GetAddon("GatherMate2", true)
+	if not (GM and GM.GetNodesForZone and GM.DecodeLoc and GM.nodeTextures) then return {} end
+	local now = GetTime()
+	if gmCache.mapID == mapID and now - gmCache.time < 10 then return gmCache.list end
+
+	local list = {}
+	local show = GM.db and GM.db.profile and GM.db.profile.show
+	for nodeType, textures in pairs(GM.nodeTextures) do
+		if not (show and show[nodeType] == "never") then
+			local ok, iter, state, start = pcall(GM.GetNodesForZone, GM, mapID, nodeType)
+			if ok and type(iter) == "function" then
+				for coord, nodeID in iter, state, start do
+					local x, y = GM:DecodeLoc(coord)
+					if x and y and x > 0 and y > 0 then
+						local name = GM.GetNameForNode and try(GM.GetNameForNode, GM, nodeType, nodeID)
+						list[#list + 1] = {
+							x = x, y = y, file = textures[nodeID] or ns.DOT,
+							size = 14, level = 2, title = name, desc = nodeType,
+						}
+					end
+				end
+			end
+		end
+	end
+	gmCache.mapID, gmCache.time, gmCache.list = mapID, now, list
+	return list
+end
+
+P[#P + 1] = { key = "showGatherMate", fn = function(mapID, out)
+	-- the cached tables are reused, so pins that did not change keep their icon
+	for _, d in ipairs(GatherMateNodes(mapID)) do out[#out + 1] = d end
+end }
+
 -- Your own farm marks (/om mark)
 local ICON_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
 P[#P + 1] = { key = "showMarks", fn = function(mapID, out)

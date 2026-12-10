@@ -13,6 +13,8 @@ Overmap draws the map itself instead of reusing the game's world map. That means
 - **Move, resize, zoom, pan**: hold Shift over the map. Otherwise it is fully click-through, so you keep playing.
 - **Follow me**: keeps you centred like a big minimap, with smooth zoom.
 - **Markers**: quests, rares and treasures, points of interest, flight masters, party and raid in class colours, your corpse and your map pin. Hover a marker to see its name.
+- **GatherMate2**: your saved herb, ore, fishing and treasure spots on the overlay.
+- **Waypoints**: `/way 45.2 67.8 ore spot`, cleared automatically when you arrive.
 - **Farming tools**: your own farm marks (raid icons with a label, saved per zone) and a trail of where you walked.
 - **Presets**: Diablo, See-through, Farming and Corner, plus your own saved setups.
 - Optionally hide the minimap while it's open, or hide the overlay in combat.
@@ -31,11 +33,12 @@ Overmap draws the map itself instead of reusing the game's world map. That means
 - `/om save <name>` and `/om load <name>`: your own presets
 - `/om bind <key>` and `/om hold <key>`
 - `/om mark [1-8] [label]`, `/om unmark`, `/om clearmarks`
+- `/way x y [label]`, `/way clear` (or `/om way` when TomTom has `/way`)
 - `/om cleartrail`, `/om center`, `/om reset`
 
 ## Good to know
 
 - In dungeons and raids the game hides your position, so the arrow and follow-me pause there. The map is still drawn.
-- Markers from other addons (Questie, HandyNotes) don't appear, because this isn't the game's world map.
+- Markers from Questie and HandyNotes don't appear (GatherMate2's do), because this isn't the game's world map.
 
 Bugs and ideas are welcome in the comments.

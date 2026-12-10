@@ -19,6 +19,8 @@ So it never taints the UI, it works in combat, and your normal map (M) is not ch
 - **Zoom and follow me**: keeps you in the middle, like a minimap, with smooth zoom (keys for zoom in and out).
 - **Markers**: quests, rares and treasures, points of interest, flight masters, party and raid (class colours),
   your corpse and your map pin. Names show on hover without catching your clicks.
+- **GatherMate2**: if you have it, your saved herb, ore, fishing and treasure spots show on the overlay.
+- **Waypoints**: `/way 45.2 67.8 ore spot` puts a waypoint on the overlay. It clears itself when you get there.
 - **Farming**: your own farm marks (raid icons with a label, saved per zone) and a walked trail that shows which
   part of your route you have done.
 - **Minimap mode**: shows the game's own minimap big instead of the world map. It works where the world map
@@ -48,12 +50,13 @@ So it never taints the UI, it works in combat, and your normal map (M) is not ch
 | `/om mark [1-8] [label]` | farm mark at your position |
 | `/om unmark`, `/om clearmarks` | remove the nearest / all marks on this map |
 | `/om cleartrail` | clear the walked trail |
+| `/way x y [label]`, `/way clear` | waypoint on your current map (`/om way` if another addon such as TomTom owns `/way`) |
 | `/om center`, `/om reset` | back to the middle / default settings |
 
 ## Good to know
 
 - In dungeons and raids the game hides your position, so the arrow, follow me and the trail stop there.
   The map itself is still drawn.
-- Markers of other addons (Questie, HandyNotes) are not drawn, since this overlay is not the game's world map.
+- Markers of other addons (Questie, HandyNotes) are not drawn (GatherMate2 is), since this overlay is not the game's world map.
 - If the addon shows as "out of date", check your game's number with `/dump select(4, GetBuildInfo())`
   and add it to the `## Interface:` line in `Overmap.toc`.
