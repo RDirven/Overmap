@@ -5,4 +5,3 @@ ignore:
   - .github
   - .gitignore
   - .pkgmeta
-  - tools

@@ -35,10 +35,10 @@ ns.defaults = {
 	desaturate = false,
 	tint = { r = 1, g = 1, b = 1 },
 	showExplored = true,
-	lineMap = false,
 	fogOnly = false,
 	-- view
 	zoom = 1,
+	miniZoom = 0, -- minimap mode: 0 is furthest out, which is also the sharpest when big
 	follow = true,
 	clampEdges = true,
 	-- markers
@@ -85,7 +85,7 @@ for _, s in ipairs(ns.shapes) do shapeByKey[s.key] = s end
 
 ns.presets = {
 	{ name = "Minimap", text = "Minimap", settings = {
-		source = "minimap",
+		source = "minimap", miniZoom = 0,
 		width = 900, height = 900, point = "CENTER", relPoint = "CENTER", x = 0, y = 30,
 		mapAlpha = 0.5, pinAlpha = 1, bgAlpha = 0, movingAlpha = 0.8,
 		shape = "OvalSofter", follow = true, showZoneText = false, showCoords = false, strata = "LOW",
@@ -211,7 +211,6 @@ local root, bgFrame, canvas, miniHolder, trailLayer, pinLayer, topLayer
 local arrow, zoneText, coordText, grip, border
 local masks = {}
 local tiles, explored = {}, {}
-local lineList = {} -- the line map texture, when the zone has one (LineMaps.lua)
 local trailTex = {}
 local pinFrames = {}
 ns.slowPins, ns.fastPins = {}, {}
@@ -355,8 +354,7 @@ function ns:LoadMap(mapID)
 	S.panX, S.panY = 0, 0
 	ReleaseAll(tiles)
 	ReleaseAll(explored)
-	ReleaseAll(lineList)
-	S.hasArt, S.hasExplored, S.hasLines = false, false, false
+	S.hasArt, S.hasExplored = false, false
 
 	local info = mapID and try(C_Map.GetMapInfo, mapID)
 	zoneText:SetText(info and info.name or "")
@@ -383,7 +381,6 @@ function ns:LoadMap(mapID)
 				local t = GetTex(tiles, i, "BACKGROUND", 1)
 				t:SetTexture(fid)
 				t:SetTexCoord(0, 1, 0, 1)
-				t.fid, t.tc = fid, nil
 				t.mx, t.my = (c - 1) * L.tileWidth, (r - 1) * L.tileHeight
 				t.mw, t.mh = L.tileWidth, L.tileHeight
 				S.hasArt = true
@@ -425,7 +422,6 @@ function ns:LoadMap(mapID)
 						local t = GetTex(explored, n, "BORDER", 0)
 						t:SetTexture(fid)
 						t:SetTexCoord(0, pw / fw, 0, ph / fh)
-						t.fid, t.tc = fid, { 0, pw / fw, 0, ph / fh }
 						t.mx, t.my = e.offsetX + TW * (k - 1), e.offsetY + TH * (j - 1)
 						t.mw, t.mh = pw, ph
 					end
@@ -434,17 +430,6 @@ function ns:LoadMap(mapID)
 		end
 	end
 	S.hasExplored = n > 0
-
-	-- hand-made line map for this zone, drawn over the whole map area
-	local lm = ns.lineMaps and ns.lineMaps[mapID]
-	if lm then
-		local t = GetTex(lineList, 1, "ARTWORK", 0)
-		t:SetTexture(MEDIA .. "Lines\\" .. lm.file)
-		t:SetTexCoord(0, lm.u or 1, 0, lm.v or 1)
-		t.mx, t.my, t.mw, t.mh = 0, 0, S.layerW, S.layerH
-		t.fid, t.tc = nil, nil
-		S.hasLines = true
-	end
 	ns:ApplyLook()
 end
 
@@ -452,9 +437,8 @@ end
 function ns:ApplyLook()
 	if not canvas then return end
 	local r, g, b = db.tint.r, db.tint.g, db.tint.b
-	local lines = db.lineMap and S.hasLines
-	local showBase = not lines and not (db.fogOnly and S.hasExplored)
-	local showEx = not lines and (db.showExplored or db.fogOnly)
+	local showBase = not (db.fogOnly and S.hasExplored)
+	local showEx = db.showExplored or db.fogOnly
 	local function style(t, shown)
 		t:SetBlendMode(db.blend)
 		t:SetDesaturated(db.desaturate)
@@ -463,14 +447,6 @@ function ns:ApplyLook()
 	end
 	for _, t in ipairs(tiles) do if t.used then style(t, showBase) end end
 	for _, t in ipairs(explored) do if t.used then style(t, showEx) end end
-	for _, t in ipairs(lineList) do
-		if t.used then
-			t:SetBlendMode("BLEND")
-			t:SetDesaturated(false)
-			t:SetVertexColor(r, g, b)
-			t:SetShown(lines and true or false)
-		end
-	end
 end
 
 function ns:ApplyShape()
@@ -542,7 +518,6 @@ function ns:Layout()
 		S.layoutKey = key
 		for _, t in ipairs(tiles) do if t.used then PlaceTex(t) end end
 		for _, t in ipairs(explored) do if t.used then PlaceTex(t) end end
-		for _, t in ipairs(lineList) do if t.used then PlaceTex(t) end end
 		S.pinsDirty = true
 	end
 end
@@ -894,6 +869,7 @@ function ns:PlaceMinimap()
 	m:SetFrameLevel(miniHolder:GetFrameLevel() + 1)
 	S.miniMask = nil
 	ns:UpdateMinimapAlpha(db.mapAlpha * S.moveMul)
+	if db.miniZoom then m:SetZoom(Clamp(db.miniZoom, 0, m:GetZoomLevels() - 1)) end
 	RedrawMinimap(m)
 end
 
@@ -1119,7 +1095,7 @@ function ns:SettingChanged(key)
 		ns:UpdateSource()
 	elseif key == "shape" then
 		ns:ApplyShape()
-	elseif key == "blend" or key == "desaturate" or key == "tint" or key == "showExplored" or key == "fogOnly" or key == "lineMap" then
+	elseif key == "blend" or key == "desaturate" or key == "tint" or key == "showExplored" or key == "fogOnly" then
 		ns:ApplyLook()
 	elseif key == "hideMinimap" then
 		if S.open then SetMinimapHidden(WantClusterHidden()) end
@@ -1252,74 +1228,6 @@ function Overmap_Mark() ns:AddMark(1) end
 function Overmap_Options() ns:ToggleOptions() end
 
 ---------------------------------------------------------------------------
--- Capture (/om capture): the zone's map art, clean and full screen, saved as
--- a PNG screenshot. Used to make the line maps.
----------------------------------------------------------------------------
-
-local capFrame
-function ns:Capture()
-	if InCombatLockdown() then Print("not in combat") return end
-	if capFrame and capFrame:IsShown() then return end
-	if not S.open then ns:Open() end
-	ns:CheckMap(true)
-	if not S.hasArt then Print("this map has no art to capture.") return end
-
-	if not capFrame then
-		capFrame = CreateFrame("Frame", nil, nil) -- no parent: stays visible with the UI hidden
-		capFrame:SetFrameStrata("FULLSCREEN_DIALOG")
-		capFrame.bg = capFrame:CreateTexture(nil, "BACKGROUND")
-		capFrame.bg:SetAllPoints()
-		capFrame.bg:SetColorTexture(0, 0, 0, 1)
-		capFrame.tex = {}
-	end
-	local f = capFrame
-	f:ClearAllPoints()
-	f:SetAllPoints(WorldFrame)
-	local W, H = WorldFrame:GetSize()
-	local s = min(W / S.layerW, H / S.layerH)
-	local ox, oy = (W - S.layerW * s) / 2, (H - S.layerH * s) / 2
-
-	local n = 0
-	local function put(t, sub)
-		n = n + 1
-		local c = f.tex[n] or f:CreateTexture(nil, "ARTWORK")
-		f.tex[n] = c
-		c:SetDrawLayer("ARTWORK", sub)
-		c:SetTexture(t.fid)
-		if t.tc then c:SetTexCoord(unpack(t.tc)) else c:SetTexCoord(0, 1, 0, 1) end
-		c:ClearAllPoints()
-		c:SetPoint("TOPLEFT", f, "TOPLEFT", ox + t.mx * s, -(oy + t.my * s))
-		c:SetSize(t.mw * s, t.mh * s)
-		c:Show()
-	end
-	for _, t in ipairs(tiles) do if t.used and t.fid then put(t, 0) end end
-	for _, t in ipairs(explored) do if t.used and t.fid then put(t, 1) end end
-	for i = n + 1, #f.tex do f.tex[i]:Hide() end
-
-	local getCVar = (C_CVar and C_CVar.GetCVar) or GetCVar
-	local setCVar = (C_CVar and C_CVar.SetCVar) or SetCVar
-	local uiShown = UIParent:IsShown()
-	local fmt, quality = getCVar("screenshotFormat"), getCVar("screenshotQuality")
-	setCVar("screenshotFormat", "png")
-	setCVar("screenshotQuality", "10")
-	if uiShown then UIParent:Hide() end
-	f:Show()
-	local name = (try(C_Map.GetMapInfo, S.mapID) or {}).name or "?"
-	-- give the textures a moment to load, then take the picture and put everything back
-	C_Timer.After(1.5, function()
-		Screenshot()
-		C_Timer.After(1, function()
-			f:Hide()
-			if uiShown then UIParent:Show() end
-			if fmt then setCVar("screenshotFormat", fmt) end
-			if quality then setCVar("screenshotQuality", quality) end
-			Print(("captured %s (map %d, art %dx%d, explored pieces %s). The PNG is in your Screenshots folder.")
-				:format(name, S.mapID, S.layerW, S.layerH, S.hasExplored and "yes" or "none"))
-		end)
-	end)
-end
-
----------------------------------------------------------------------------
 -- Waypoint (/way x y [label])
 ---------------------------------------------------------------------------
 
@@ -1404,7 +1312,6 @@ local HELP = {
 	"/om mark [1-8] [label] - farm mark (raid icon) at your spot",
 	"/om unmark - remove the nearest mark, /om clearmarks - all on this map",
 	"/om cleartrail - clear the walked trail",
-	"/om capture - save this zone's map as a clean PNG screenshot",
 	"/way x y [label] - waypoint (or /om way ...), /way clear - remove it",
 	"/om reset - default settings, /om center - back to the middle",
 }
@@ -1509,7 +1416,6 @@ SlashCmdList.OVERMAP = function(msg)
 		local icon, label = rest:match("^(%d)%s*(.*)$")
 		if icon then ns:AddMark(icon, label) else ns:AddMark(1, rest) end
 	elseif cmd == "way" then ns:SetWay(rest)
-	elseif cmd == "capture" then ns:Capture()
 	elseif cmd == "unmark" then ns:RemoveNearestMark()
 	elseif cmd == "clearmarks" then ns:ClearMarks()
 	elseif cmd == "cleartrail" then wipe(ns.trail); S.pinsDirty = true; Print("trail cleared")

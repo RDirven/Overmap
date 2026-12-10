@@ -10,5 +10,4 @@
 
 Core.lua
 Pins.lua
-LineMaps.lua
 Options.lua

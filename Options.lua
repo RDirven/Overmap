@@ -219,6 +219,33 @@ local function WithModifiers(key)
 	return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "")
 		.. (IsShiftKeyDown() and "SHIFT-" or "") .. key
 end
+-- One invisible frame above everything reads the next key or controller button.
+-- (A button reading its own input got nothing from a controller.)
+local capture
+local activeStop -- the key button that is listening now
+local function Capture(onKey)
+	if not capture then
+		capture = CreateFrame("Frame", "OvermapKeyCapture", UIParent)
+		capture:SetAllPoints(UIParent)
+		capture:SetFrameStrata("FULLSCREEN_DIALOG")
+		capture:SetToplevel(true)
+		capture:EnableMouse(false) -- clicks still reach the key button (right-click cancels)
+		capture:Hide()
+		capture:SetScript("OnKeyDown", function(self, key)
+			self:SetPropagateKeyboardInput(false)
+			if self.onKey then self.onKey(key) end
+		end)
+		capture:SetScript("OnGamePadButtonDown", function(self, button)
+			if self.onKey then self.onKey(button) end
+		end)
+	end
+	capture.onKey = onKey
+	capture:SetShown(onKey ~= nil)
+	capture:EnableKeyboard(onKey ~= nil)
+	if onKey then capture:SetPropagateKeyboardInput(false) end
+	if capture.EnableGamePadButton then capture:EnableGamePadButton(onKey ~= nil) end
+end
+
 local function KeyButton(parent, label, action, tip)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetSize(COL_W, 26)
@@ -230,17 +257,19 @@ local function KeyButton(parent, label, action, tip)
 	b:SetPoint("RIGHT")
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	local function act() return type(action) == "function" and action() or action end
-	local function stop()
+	local stop
+	stop = function()
+		if activeStop == stop then activeStop = nil end
 		b.listening = false
 		b.stoppedAt = GetTime()
-		b:EnableKeyboard(false)
-		if b.EnableGamePadButton then b:EnableGamePadButton(false) end
+		Capture(nil)
 		f.Refresh()
 	end
 	local function take(key)
 		if key == "ESCAPE" or key == "PAD2" then stop() return end -- Esc or B cancels
 		if MODIFIER_KEYS[key] or IsEmulatedModifier(key) then return end -- wait for the real key
-		ns:SetKey(act(), WithModifiers(key))
+		local k = WithModifiers(key)
+		if ns:SetKey(act(), k) then ns.Print(label .. ": " .. k) end
 		stop()
 	end
 	b:SetScript("OnClick", function(_, button)
@@ -255,15 +284,11 @@ local function KeyButton(parent, label, action, tip)
 		if b.listening then return end
 		if b.stoppedAt and GetTime() - b.stoppedAt < 0.4 then return end
 		b.listening = true
+		if activeStop then activeStop() end -- only one button listens at a time
+		activeStop = stop
 		b:SetText("Press a key...")
-		b:EnableKeyboard(true)
-		if b.SetPropagateKeyboardInput then b:SetPropagateKeyboardInput(false) end
-		if b.EnableGamePadButton then b:EnableGamePadButton(true) end
+		Capture(function(key) if b.listening then take(key) end end)
 	end)
-	b:SetScript("OnKeyDown", function(_, key) if b.listening then take(key) end end)
-	if b.EnableGamePadButton then
-		b:SetScript("OnGamePadButtonDown", function(_, key) if b.listening then take(key) end end)
-	end
 	b:SetScript("OnHide", function() if b.listening then stop() end end)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -387,7 +412,6 @@ local function Build()
 		Check(frame, "desaturate", "Black & white map", "Removes the map's colours, so the colour above tints it evenly."),
 		Check(frame, "showExplored", "Show explored areas", "Draws the parts of the zone you have discovered."),
 		Check(frame, "fogOnly", "Fog of war", "Only the areas you have explored are drawn, as in Diablo. Zones without explore data are drawn whole."),
-		Check(frame, "lineMap", "Line map", "Draws the zone as glowing lines instead of the painted map, where Overmap has a line map for it (Elwynn Forest for now)."),
 	})
 
 	-- Column 2: frame and view
