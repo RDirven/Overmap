@@ -61,13 +61,21 @@ ns.defaults = {
 	showZoneText = false,
 	showCoords = false,
 	hideMinimap = false,
+	buttonBag = true, -- other addons' minimap buttons in a bag on the overlay
+	bagScale = 1,
+	bagAlpha = 0.4, -- bag button opacity when the mouse is not on it
+	bagLocked = false,
+	-- bagX, bagY: where the bag button was dragged to (nil: overlay's top right)
 	hideInCombat = false,
 	-- keys
 	keyMode = "toggle", -- "toggle": tap to show / hide, "hold": shown while held
 	cyclePresets = { Minimap = true, Diablo = true }, -- presets the "switch look" key goes through
 }
 -- settings that belong to the player, not to a look: presets and /om save skip them
-ns.notInLook = { keyMode = true, cyclePresets = true }
+ns.notInLook = {
+	keyMode = true, cyclePresets = true,
+	buttonBag = true, bagScale = true, bagAlpha = true, bagLocked = true, bagX = true, bagY = true,
+}
 
 -- shape key -> mask file + how the markers fade near the edge
 ns.shapes = {
@@ -268,6 +276,9 @@ local function CreateFrames()
 	topLayer = CreateFrame("Frame", nil, root)
 	topLayer:SetAllPoints()
 	topLayer:SetFrameLevel(root:GetFrameLevel() + 10)
+	ns:CreateBag()
+	root:HookScript("OnShow", function() ns:UpdateBag() end)
+	root:HookScript("OnHide", function() ns:UpdateBag() end)
 
 	arrow = topLayer:CreateTexture(nil, "OVERLAY")
 	arrow:SetTexture(ns.ARROW)
@@ -873,6 +884,24 @@ function ns:PlaceMinimap()
 	RedrawMinimap(m)
 end
 
+-- Other addons' minimap buttons (LibDBIcon and the like). They go in the
+-- button bag instead of being hidden with the rest of the minimap's parts.
+local BLIZZ_BUTTONS = {
+	GameTimeFrame = true, TimeManagerClockButton = true, QueueStatusMinimapButton = true,
+	GarrisonLandingPageMinimapButton = true, ExpansionLandingPageMinimapButton = true,
+	AddonCompartmentFrame = true,
+}
+local function IsAddonButton(f)
+	if not (f.GetName and f.IsObjectType) then return false end
+	local name = f:GetName()
+	if not name then return false end
+	if name:find("^LibDBIcon10_") then return true end
+	if not f:IsObjectType("Button") then return false end
+	if BLIZZ_BUTTONS[name] or name:find("^Mini[Mm]ap") or name:find("^Overmap") then return false end
+	local w, h = f:GetSize()
+	return w > 0 and w <= 48 and h > 0 and h <= 48
+end
+
 local function BorrowMinimap()
 	local m = Minimap
 	if borrowed or not m then return end
@@ -890,7 +919,9 @@ local function BorrowMinimap()
 	borrowed.hidden = {}
 	local function stash(list)
 		for _, o in ipairs(list) do
-			if o:IsShown() and pcall(o.Hide, o) then borrowed.hidden[#borrowed.hidden + 1] = o end
+			if o:IsShown() and not IsAddonButton(o) and pcall(o.Hide, o) then
+				borrowed.hidden[#borrowed.hidden + 1] = o
+			end
 		end
 	end
 	stash({ m:GetChildren() })
@@ -953,6 +984,203 @@ function ns:UpdateSource()
 	pinLayer:SetShown(art)
 	trailLayer:SetShown(art)
 	if S.open then SetMinimapHidden(WantClusterHidden()) end
+	ns:UpdateBag()
+end
+
+---------------------------------------------------------------------------
+-- Button bag: other addons' minimap buttons, in a bag at the overlay's top
+-- right while the minimap is in the overlay or hidden. They go back when the
+-- overlay closes.
+---------------------------------------------------------------------------
+
+local bag = { items = {}, open = false }
+local BAG_CELL, BAG_COLS = 34, 6
+
+local function WantBag()
+	return db.buttonBag and S.open and Minimap ~= nil and (borrowed ~= nil or miniHidden ~= nil)
+end
+
+local function LayoutBag()
+	local n = #bag.items
+	local cols, rows = min(max(n, 1), BAG_COLS), max(math.ceil(n / BAG_COLS), 1)
+	bag.panel:SetSize(cols * BAG_CELL + 8, rows * BAG_CELL + 8)
+	for i, it in ipairs(bag.items) do
+		local c, r = (i - 1) % BAG_COLS, floor((i - 1) / BAG_COLS)
+		local f = it.frame
+		f:ClearAllPoints()
+		-- offsets are in the button's own (scaled) units
+		f:SetPoint("CENTER", bag.panel, "TOPLEFT",
+			(4 + c * BAG_CELL + BAG_CELL / 2) / it.s, -(4 + r * BAG_CELL + BAG_CELL / 2) / it.s)
+	end
+	bag.count:SetText(n > 0 and n or "")
+end
+
+local function TakeButtons()
+	if not Minimap then return end
+	for _, f in ipairs({ Minimap:GetChildren() }) do
+		if IsAddonButton(f) and f:IsShown() and not (f:IsProtected() and InCombatLockdown()) then
+			local it = {
+				frame = f, parent = f:GetParent(), points = {}, scale = f:GetScale(),
+				strata = f:GetFrameStrata(), level = f:GetFrameLevel(), drag = f:GetScript("OnDragStart"),
+			}
+			for i = 1, f:GetNumPoints() do it.points[i] = { f:GetPoint(i) } end
+			local w, h = f:GetSize()
+			it.s = min(1, (BAG_CELL - 2) / max(w, h, 1))
+			f:SetParent(bag.panel)
+			f:SetScale(it.s)
+			f:SetFrameStrata(bag.panel:GetFrameStrata())
+			f:SetFrameLevel(bag.panel:GetFrameLevel() + 2)
+			-- dragging would put it back on the edge of the minimap
+			if it.drag then f:SetScript("OnDragStart", nil) end
+			bag.items[#bag.items + 1] = it
+		end
+	end
+end
+
+local function ReturnButtons()
+	local keep = {}
+	for _, it in ipairs(bag.items) do
+		local f = it.frame
+		if f:IsProtected() and InCombatLockdown() then
+			keep[#keep + 1] = it -- try again after combat
+		else
+			f:SetParent(it.parent)
+			f:ClearAllPoints()
+			for _, p in ipairs(it.points) do f:SetPoint(unpack(p)) end
+			f:SetScale(it.scale)
+			f:SetFrameStrata(it.strata)
+			f:SetFrameLevel(it.level)
+			if it.drag then f:SetScript("OnDragStart", it.drag) end
+		end
+	end
+	bag.items = keep
+end
+
+function ns:UpdateBag()
+	if not bag.button then return end
+	if WantBag() then
+		if #bag.items == 0 then TakeButtons() end
+	elseif #bag.items > 0 then
+		ReturnButtons()
+		bag.open = false
+	end
+	LayoutBag()
+	local show = #bag.items > 0 and root:IsShown()
+	bag.button:SetShown(show)
+	bag.panel:SetShown(show and bag.open)
+	if show and bag.open then ns:PlaceBagPanel() end
+end
+
+-- the bag button sits where it was dragged to, or at the overlay's top right
+function ns:PlaceBag()
+	local b = bag.button
+	if not b then return end
+	local sc = db.bagScale
+	b:SetScale(sc)
+	b:ClearAllPoints()
+	if db.bagX and db.bagY then
+		b:SetPoint("CENTER", UIParent, "CENTER", db.bagX / sc, db.bagY / sc)
+	else
+		b:SetPoint("TOPRIGHT", root, "TOPRIGHT", -10 / sc, -10 / sc)
+	end
+	if bag.panel:IsShown() then ns:PlaceBagPanel() end
+end
+
+-- the panel opens towards the middle of the screen
+function ns:PlaceBagPanel()
+	local b, p = bag.button, bag.panel
+	local x, y = b:GetCenter()
+	if not x then return end
+	local s = b:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	x, y = x * s, y * s
+	local below = y > UIParent:GetHeight() / 2
+	local right = x > UIParent:GetWidth() / 2
+	local h = right and "RIGHT" or "LEFT"
+	p:ClearAllPoints()
+	if below then
+		p:SetPoint("TOP" .. h, b, "BOTTOM" .. h, 0, -4)
+	else
+		p:SetPoint("BOTTOM" .. h, b, "TOP" .. h, 0, 4)
+	end
+end
+
+function ns:ResetBagPosition()
+	db.bagX, db.bagY = nil, nil
+	ns:PlaceBag()
+end
+
+function ns:CreateBag()
+	-- its own frame on the screen, so it can go anywhere (not clipped by the overlay)
+	local b = CreateFrame("Button", "OvermapButtonBag", UIParent)
+	b:SetSize(26, 26)
+	b:SetFrameStrata("MEDIUM")
+	b:SetMovable(true)
+	b:SetClampedToScreen(true)
+	b:RegisterForDrag("LeftButton")
+	b:SetNormalTexture("Interface\\Icons\\INV_Misc_Bag_10")
+	b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+	local count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	count:SetPoint("BOTTOMRIGHT", -1, 1)
+	b:SetScript("OnClick", function()
+		if b.droppedAt and GetTime() - b.droppedAt < 0.3 then return end -- the end of a drag
+		bag.open = not bag.open
+		if bag.open and WantBag() then TakeButtons() end -- buttons made since it opened
+		ns:UpdateBag()
+	end)
+	b:SetScript("OnDragStart", function(self)
+		if db.bagLocked then return end
+		self.dragging = true
+		self:StartMoving()
+	end)
+	b:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		self.dragging = false
+		self.droppedAt = GetTime()
+		-- save as an offset from the screen's centre, in UIParent units
+		local x, y = self:GetCenter()
+		local sc = self:GetScale()
+		db.bagX = floor(x * sc - UIParent:GetWidth() / 2 + 0.5)
+		db.bagY = floor(y * sc - UIParent:GetHeight() / 2 + 0.5)
+		ns:PlaceBag()
+	end)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetText("Minimap buttons", 1, 1, 1)
+		GameTooltip:AddLine("Click to show or hide your addons' minimap buttons."
+			.. (db.bagLocked and "" or " Drag to move."), nil, nil, nil, true)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	-- fade: full while the mouse is on it, its panel is open or it is dragged
+	b:SetScript("OnUpdate", function(self, elapsed)
+		local active = self:IsMouseOver() or self.dragging or bag.panel:IsShown()
+		local target = active and 1 or db.bagAlpha
+		local a = self:GetAlpha()
+		if abs(a - target) > 0.01 then
+			self:SetAlpha(a + (target - a) * min(1, elapsed * 10))
+		else
+			self:SetAlpha(target)
+		end
+	end)
+	b:SetAlpha(db.bagAlpha)
+	b:Hide()
+
+	local p = CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	p:SetFrameStrata("HIGH")
+	if p.SetBackdrop then
+		p:SetBackdrop({
+			bgFile = "Interface\\Buttons\\WHITE8X8",
+			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+			edgeSize = 12,
+			insets = { left = 3, right = 3, top = 3, bottom = 3 },
+		})
+		p:SetBackdropColor(0, 0, 0, 0.75)
+		p:SetBackdropBorderColor(0.6, 0.6, 0.7, 1)
+	end
+	p:EnableMouse(true)
+	p:Hide()
+	bag.button, bag.panel, bag.count = b, p, count
+	ns:PlaceBag()
 end
 
 ---------------------------------------------------------------------------
@@ -1099,6 +1327,11 @@ function ns:SettingChanged(key)
 		ns:ApplyLook()
 	elseif key == "hideMinimap" then
 		if S.open then SetMinimapHidden(WantClusterHidden()) end
+		ns:UpdateBag()
+	elseif key == "buttonBag" then
+		ns:UpdateBag()
+	elseif key == "bagScale" then
+		ns:PlaceBag()
 	elseif key == "pinScale" then
 		for _, p in ipairs(pinFrames) do p.data = nil end
 	elseif key == "follow" then
@@ -1481,6 +1714,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 			if S.open then root:Show() end
 		end
 		if not S.open and ns:MinimapBorrowed() then ns:UpdateSource() end -- could not give it back in combat
+		ns:UpdateBag() -- buttons that could not go back in combat
 		if miniShowLater then
 			miniShowLater = nil
 			local f = MinimapFrame()

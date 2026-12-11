@@ -352,7 +352,7 @@ end
 
 local function Build()
 	frame = CreateFrame("Frame", "OvermapOptions", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	frame:SetSize(3 * COL_W + 4 * 24, 740)
+	frame:SetSize(3 * COL_W + 4 * 24, 930)
 	frame:SetPoint("CENTER", 0, 0)
 	frame:SetFrameStrata("DIALOG")
 	frame:SetToplevel(true)
@@ -455,6 +455,12 @@ local function Build()
 		Check(frame, "showTrail", "Walked trail", "Dots where you walked: handy to see which part of a farm route you did."),
 		Slider(frame, "trailLength", "Trail length", 20, 1000, 10, function(v) return v .. " dots" end),
 		Check(frame, "tooltips", "Marker names on hover"),
+		Header(frame, "Minimap buttons"),
+		Check(frame, "buttonBag", "Bag for minimap buttons", "While the minimap is in the overlay or hidden, your addons' minimap buttons sit in a bag you can click open. Drag the bag anywhere."),
+		Slider(frame, "bagScale", "Bag size", 0.5, 2.5, 0.05, mult),
+		Slider(frame, "bagAlpha", "Bag opacity (mouse not on it)", 0, 1, 0.05, pct),
+		Check(frame, "bagLocked", "Lock bag position"),
+		Button(frame, "Reset bag position", COL_W, function() ns:ResetBagPosition() end),
 	})
 
 	-- bottom: keys

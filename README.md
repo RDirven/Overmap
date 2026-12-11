@@ -27,6 +27,9 @@ So it never taints the UI, it works in combat, and your normal map (M) is not ch
   hides your position. Its opacity works through the shape mask
   (in steps of 10%), since the game draws no minimap terrain when the minimap itself is see-through. Switch with `/om mode` or the "Show" option; the wheel and zoom keys zoom the minimap.
 - **Presets**: Minimap, Diablo, See-through, Farming and Corner, plus your own (`/om save <name>`, `/om load <name>`).
+- **Button bag**: while the minimap is in the overlay (or hidden), your addons' minimap buttons sit in a bag.
+  Click it to show them; they go back to the minimap when the overlay closes. Drag the bag anywhere; size,
+  opacity when the mouse is not on it (full on hover) and a lock are in the options.
 - Hide the minimap while it is open, hide it in combat, zone name and coordinates.
 
 ## Getting started
