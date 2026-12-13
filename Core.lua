@@ -11,6 +11,7 @@ ns.DOT = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 ns.ARROW = "Interface\\Minimap\\MinimapArrow"
 
 local issecret = _G.issecretvalue or function() return false end
+ns.issecret = issecret
 local floor, min, max, abs, sqrt = math.floor, math.min, math.max, math.abs, math.sqrt
 
 ---------------------------------------------------------------------------
@@ -25,7 +26,7 @@ ns.defaults = {
 	locked = true,
 	shiftInteract = true,
 	-- look
-	source = "minimap", -- "map": world map art, "minimap": the game's minimap, big and see-through
+	source = "map", -- "map": world map art, "minimap": the game's minimap, big and see-through
 	mapAlpha = 0.5,
 	pinAlpha = 1,
 	bgAlpha = 0,
@@ -488,6 +489,25 @@ local function EdgeFactor(sx, sy)
 	return Smooth(d / s.fade)
 end
 
+-- Markers that must stay visible (quests): instead of fading out past the
+-- soft edge they stop at the edge, like a compass pointing at them.
+local function ClampToShape(sx, sy)
+	local W, H = S.W, S.H
+	local u, v = sx / W * 2 - 1, sy / H * 2 - 1
+	local s = S.shape
+	local r = 1 - s.fade * 0.6 - 0.04 -- just inside the fully visible part
+	if s.kind == "oval" then
+		local d = sqrt(u * u + v * v)
+		if d > r then u, v = u / d * r, v / d * r end
+	elseif s.kind == "diamond" then
+		local d = abs(u) + abs(v)
+		if d > r then u, v = u / d * r, v / d * r end
+	else
+		u, v = max(-r, min(r, u)), max(-r, min(r, v))
+	end
+	return (u + 1) / 2 * W, (v + 1) / 2 * H
+end
+
 ---------------------------------------------------------------------------
 -- Layout: map pixels -> screen
 ---------------------------------------------------------------------------
@@ -595,6 +615,10 @@ local function PlacePins()
 		for _, d in ipairs(list) do
 			local sx, sy = ToScreen(d.x, d.y)
 			local e = EdgeFactor(sx, sy)
+			if d.keep and e < 1 then
+				sx, sy = ClampToShape(sx, sy)
+				e = 1
+			end
 			if e > 0.02 then
 				n = n + 1
 				local p = GetPin(n)
@@ -847,12 +871,16 @@ local function RedrawNow(m)
 end
 
 -- the client may only pick up the new size on a later frame, so redraw again then
+local redrawPending
 local function RedrawMinimap(m)
 	RedrawNow(m)
-	if C_Timer and C_Timer.After then
-		C_Timer.After(0, function() RedrawNow(m) end)
-		C_Timer.After(0.2, function() RedrawNow(m) end)
-	end
+	if redrawPending or not (C_Timer and C_Timer.After) then return end
+	redrawPending = true -- one set of timers at a time, however often this is called
+	C_Timer.After(0, function() RedrawNow(m) end)
+	C_Timer.After(0.2, function()
+		redrawPending = nil
+		RedrawNow(m)
+	end)
 end
 
 -- the empty minimap border stays behind, hide it while the minimap is ours
@@ -861,10 +889,37 @@ local function WantClusterHidden()
 	return db.hideMinimap
 end
 
+-- Another minimap addon (ElvUI, SexyMap, ...) may put the minimap straight
+-- back in its own frame. Fighting over it would never end, so minimap mode
+-- then switches itself off and the world map is used.
+local placing, reclaims, reclaimStart
+local function GiveUpMinimap(owner)
+	if not borrowed or S.gaveUp then return end
+	S.gaveUp = true
+	local name = owner and owner.GetName and owner:GetName() or "another addon"
+	Print(("%s keeps the minimap in its own frame, so minimap mode is off: using the world map. (/om mode minimap to try again)"):format(name))
+	db.source = "map"
+	C_Timer.After(0, function()
+		ns:UpdateSource()
+		ns:RefreshOptions()
+		S.gaveUp = nil
+	end)
+end
+
 function ns:PlaceMinimap()
-	if not borrowed then return end
+	if not borrowed or placing then return end
+	placing = true
+	local ok, err = pcall(ns.PlaceMinimapNow, ns)
+	placing = false
+	if not ok then geterrorhandler()(err) end
+end
+
+function ns:PlaceMinimapNow()
 	local m = Minimap
-	if m:GetParent() ~= miniHolder then m:SetParent(miniHolder) end
+	if m:GetParent() ~= miniHolder then
+		m:SetParent(miniHolder)
+		if m:GetParent() ~= miniHolder then GiveUpMinimap(m:GetParent()) return end
+	end
 	local W, H = root:GetSize()
 	local side = min(W, H) -- the minimap is always square
 	miniHolder:SetScale(root:GetScale())
@@ -964,8 +1019,16 @@ end
 -- shape at 10%, 20% ... 100% (Media\Mini). The markers are not masked.
 function ns:UpdateMinimapAlpha(a)
 	if not borrowed then return end
-	-- the game may put the minimap back in its own frame (e.g. Edit Mode)
-	if Minimap:GetParent() ~= miniHolder then ns:PlaceMinimap() return end
+	-- the game (Edit Mode) or another addon may put the minimap back in its own frame
+	if Minimap:GetParent() ~= miniHolder then
+		if placing then return end
+		local now = GetTime()
+		if not reclaimStart or now - reclaimStart > 5 then reclaimStart, reclaims = now, 0 end
+		reclaims = reclaims + 1
+		if reclaims > 3 then GiveUpMinimap(Minimap:GetParent()) return end
+		ns:PlaceMinimap()
+		return
+	end
 	Minimap:SetAlpha(1)
 	miniHolder:SetAlpha(1)
 	local level = Clamp(floor(a * 10 + 0.5), 1, 10) * 10
@@ -1624,6 +1687,14 @@ SlashCmdList.OVERMAP = function(msg)
 	elseif cmd == "hide" then ns:Close()
 	elseif cmd == "preset" then
 		if not ns:ApplyPreset(rest) then Print("unknown preset: " .. rest) end
+	elseif cmd == "debug" then
+		ns:CollectSlow()
+		local q = 0
+		for _, d in ipairs(ns.slowPins) do if d.title then q = q + 1 end end
+		Print(("map %s, art %s, mode %s, open %s, overlay shown %s"):format(tostring(S.mapID),
+			tostring(S.hasArt), tostring(db.source), tostring(S.open), tostring(root:IsShown())))
+		Print(("quests from the game: %s, markers collected: %d (Quests option %s)"):format(
+			tostring(ns.debugQuests), #ns.slowPins, db.showQuests and "on" or "off"))
 	elseif cmd == "mode" then
 		rest = rest:lower()
 		if rest ~= "map" and rest ~= "minimap" then
@@ -1671,7 +1742,26 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+pcall(ev.RegisterEvent, ev, "LOADING_SCREEN_DISABLED")
+
+-- after the loading screen, wait a moment so the game (and other minimap
+-- addons) have placed the minimap first
+local function OpenAfterLoad()
+	if not S.openAfterLoad then return end
+	S.openAfterLoad = false
+	C_Timer.After(2, function()
+		if OvermapDB.open == true and not S.open then ns:Open() end
+	end)
+end
+
 ev:SetScript("OnEvent", function(_, event, arg1)
+	if event == "LOADING_SCREEN_DISABLED" then OpenAfterLoad() return end
+	if event == "PLAYER_ENTERING_WORLD" then
+		-- clients without LOADING_SCREEN_DISABLED: a safe while later
+		if S.openAfterLoad then C_Timer.After(5, OpenAfterLoad) end
+		return
+	end
 	if event == "ADDON_LOADED" and arg1 == addonName then
 		OvermapDB = OvermapDB or {}
 		OvermapDB.settings = OvermapDB.settings or {}
@@ -1694,15 +1784,9 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 			OvermapDB.welcomed = true
 			Print("type /om for options, or /om bind TAB to toggle the map with Tab.")
 		end
-		-- open again after login / reload if it was open (and on first use);
-		-- a moment later, so the game has placed its own minimap first
-		if OvermapDB.open ~= false then
-			if C_Timer and C_Timer.After then
-				C_Timer.After(1, function() if OvermapDB.open ~= false then ns:Open() end end)
-			else
-				ns:Open()
-			end
-		end
+		-- open again after login / reload if you had it open: not before the
+		-- loading screen is gone (see below), so nothing runs while it loads
+		S.openAfterLoad = OvermapDB.open == true
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		if db.hideInCombat and S.open and not ns.optionsOpen then
 			S.combatHidden = true

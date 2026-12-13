@@ -12,21 +12,76 @@ end
 ns.providers = {}
 local P = ns.providers
 
--- Quests (objective areas and turn-ins)
+-- Quests: ! to pick up (Retail), ? to turn in, a gold marker for ones in progress
+local QUEST_START = "Interface\\GossipFrame\\AvailableQuestIcon"
+local QUEST_DONE = "Interface\\GossipFrame\\ActiveQuestIcon"
 P[#P + 1] = { key = "showQuests", fn = function(mapID, out)
 	if not (C_QuestLog and C_QuestLog.GetQuestsOnMap) then return end
+	ns.debugQuests = 0
 	for _, q in ipairs(try(C_QuestLog.GetQuestsOnMap, mapID) or {}) do
-		if q.x and q.y then
+		local x, y = q.x, q.y
+		if x and y and not ns.issecret(x) and not ns.issecret(y) then
 			local id = q.questID
 			local title = C_QuestLog.GetTitleForQuestID and try(C_QuestLog.GetTitleForQuestID, id)
 			local done
 			if C_QuestLog.IsComplete then done = try(C_QuestLog.IsComplete, id)
 			elseif IsQuestComplete then done = try(IsQuestComplete, id) end
-			if done then
-				add(out, q.x, q.y, { file = "Interface\\GossipFrame\\ActiveQuestIcon", size = 18, title = title, desc = "Ready to turn in", level = 4 })
+			if q.isQuestStart then
+				add(out, x, y, { file = QUEST_START, size = 20, title = title, desc = "New quest", level = 4, keep = true })
+			elseif done then
+				add(out, x, y, { file = QUEST_DONE, size = 20, title = title, desc = "Ready to turn in", level = 4, keep = true })
 			else
-				add(out, q.x, q.y, { file = ns.DOT, size = 11, r = 1, g = 0.82, b = 0, title = title, level = 3 })
+				-- gold dot with a dark ring, big enough to see on a busy map
+				add(out, x, y, { file = ns.DOT, size = 18, r = 0, g = 0, b = 0, level = 3, keep = true })
+				add(out, x, y, { file = ns.DOT, size = 13, r = 1, g = 0.82, b = 0, title = title, desc = "In progress", level = 3, keep = true })
 			end
+			ns.debugQuests = ns.debugQuests + 1
+		end
+	end
+end }
+
+local function OK(x, y) return x and y and not ns.issecret(x) and not ns.issecret(y) end
+
+-- Quests to pick up, as the world map shows them (Retail): the yellow !
+P[#P + 1] = { key = "showQuests", fn = function(mapID, out)
+	if not (C_QuestLine and C_QuestLine.GetAvailableQuestLines) then return end
+	-- the game fills this in for a map only after it is asked once
+	if C_QuestLine.RequestQuestLinesForMap then try(C_QuestLine.RequestQuestLinesForMap, mapID) end
+	local seen = {}
+	for _, q in ipairs(try(C_QuestLine.GetAvailableQuestLines, mapID) or {}) do
+		if OK(q.x, q.y) and not q.isHidden and q.questID and not seen[q.questID] then
+			seen[q.questID] = true
+			local onQuest = C_QuestLog.IsOnQuest and try(C_QuestLog.IsOnQuest, q.questID)
+			if not onQuest then
+				add(out, q.x, q.y, {
+					atlas = q.isCampaign and "Quest-Campaign-Available" or (q.isDaily and "QuestDaily" or nil),
+					file = QUEST_START, size = 20, title = q.questName,
+					desc = q.questLineName and ("New quest  (" .. q.questLineName .. ")") or "New quest",
+					level = 4, keep = true,
+				})
+				ns.debugQuests = (ns.debugQuests or 0) + 1
+			end
+		end
+	end
+end }
+
+-- World quests and bonus objectives (Retail)
+P[#P + 1] = { key = "showQuests", fn = function(mapID, out)
+	if not C_TaskQuest then return end
+	local get = C_TaskQuest.GetQuestsOnMap or C_TaskQuest.GetQuestsForPlayerByMapID
+	if not get then return end
+	for _, q in ipairs(try(get, mapID) or {}) do
+		local id = q.questID or q.questId
+		if id and OK(q.x, q.y) and (q.mapID == nil or q.mapID == mapID) then
+			local title = C_TaskQuest.GetQuestInfoByQuestID and try(C_TaskQuest.GetQuestInfoByQuestID, id)
+			local isWorld = C_QuestLog.IsWorldQuest and try(C_QuestLog.IsWorldQuest, id)
+			add(out, q.x, q.y, {
+				atlas = isWorld and "worldquest-icon" or "Bonus-Objective-Star",
+				file = ns.DOT, r = 0.4, g = 0.8, b = 1,
+				size = 18, title = title, desc = isWorld and "World quest" or "Bonus objective",
+				level = 3,
+			})
+			ns.debugQuests = (ns.debugQuests or 0) + 1
 		end
 	end
 end }
