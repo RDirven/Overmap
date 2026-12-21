@@ -1070,6 +1070,7 @@ function ns:PlaceMinimapTrail()
 	if px then
 		if not miniTrail then
 			miniTrail = CreateFrame("Frame", nil, Minimap)
+			miniTrail.overmapOwn = true -- not one of the minimap's parts to hide
 			miniTrail:SetAllPoints(Minimap)
 		end
 		miniTrail:SetFrameLevel(Minimap:GetFrameLevel() + 2)
@@ -1154,8 +1155,21 @@ end
 -- The minimap shows its own tooltips (herbs, ore, party members ...) only
 -- while the mouse is over it, so it gets hover but no clicks: clicks still
 -- go to the game world.
+-- Retail shows the zoom buttons when the mouse is on the minimap; with
+-- hover tooltips on that would put + and - in the overlay
+local function KeepZoomButtonsHidden()
+	for _, z in ipairs({ Minimap.ZoomIn, Minimap.ZoomOut, Minimap.ZoomHitArea, _G.MinimapZoomIn, _G.MinimapZoomOut }) do
+		if z and not z.overmapHooked then
+			z.overmapHooked = true
+			z:HookScript("OnShow", function(self) if borrowed then self:Hide() end end)
+		end
+		if z and borrowed then z:Hide() end
+	end
+end
+
 function ns:ApplyMinimapMouse()
 	if not borrowed or not Minimap.SetMouseClickEnabled then return end
+	KeepZoomButtonsHidden()
 	Minimap:SetMouseClickEnabled(false)
 	Minimap:SetMouseMotionEnabled(db.tooltips and true or false)
 end
@@ -1177,7 +1191,7 @@ local function BorrowMinimap()
 	borrowed.hidden = {}
 	local function stash(list)
 		for _, o in ipairs(list) do
-			if o:IsShown() and not IsAddonButton(o) and pcall(o.Hide, o) then
+			if o:IsShown() and not o.overmapOwn and not IsAddonButton(o) and pcall(o.Hide, o) then
 				borrowed.hidden[#borrowed.hidden + 1] = o
 			end
 		end
@@ -1609,6 +1623,10 @@ function ns:SettingChanged(key)
 		ns:SwapOverlayKeyMode()
 	end
 	if key == "tooltips" then ns:ApplyMinimapMouse() end
+	if key == "nodeLabels" then
+		S.pinsDirty = true -- names show / go at once, not at the next refresh
+		ns:LabelMinimapNodes()
+	end
 	if ns.UpdateFarm then ns:UpdateFarm() end
 	if key:find("^show") or key == "tooltips" then ns:CollectSlow() end
 	S.layoutKey = nil

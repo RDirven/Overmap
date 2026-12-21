@@ -26,9 +26,17 @@ local function GatherKind(spellID)
 		if herb then KINDS[herb] = "herb" end
 		if mine then KINDS[mine] = "mine" end
 	end
-	local name = spellID and SpellName(spellID)
-	return name and KINDS[name]
+	if not spellID or ns.issecret(spellID) then return end
+	local name = SpellName(spellID)
+	if not name or ns.issecret(name) then return end
+	if KINDS[name] then return KINDS[name] end
+	-- Retail has a gathering cast per expansion, with names like these
+	local l = name:lower()
+	if l:find("herb") then return "herb" end
+	if l:find("mining") then return "mine" end
 end
+
+local KIND_NAME = { herb = "Herb", mine = "Ore" }
 
 local ICONS = {
 	herb = "Interface\\Icons\\INV_Misc_Flower_02",
@@ -107,7 +115,27 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("UNIT_SPELLCAST_SENT")
 ev:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("LOOT_OPENED")
+
+-- Retail often gives no target name for a node: then the name comes from
+-- the loot (the herb or ore you got), or "Herb" / "Ore" if there is none
+local waiting
+local function Store(w, name)
+	Remember(w.mapID, w.x, w.y, name, w.kind)
+	Count(name)
+	if ns.CollectSlow then ns:CollectSlow() end
+end
+
 ev:SetScript("OnEvent", function(_, event, unit, a, b, c)
+	if event == "LOOT_OPENED" then
+		local w = waiting
+		if not w then return end
+		waiting = nil
+		local name = GetNumLootItems and GetNumLootItems() > 0 and select(2, GetLootSlotInfo(1))
+		if type(name) ~= "string" or name == "" or ns.issecret(name) then name = KIND_NAME[w.kind] end
+		Store(w, name)
+		return
+	end
 	if event == "PLAYER_LOGIN" then
 		if C_Timer and C_Timer.NewTicker then
 			C_Timer.NewTicker(0.5, function() ns:RouteTick() end)
@@ -121,13 +149,16 @@ ev:SetScript("OnEvent", function(_, event, unit, a, b, c)
 		-- unit, target name, cast id, spell id
 		local target, castID, spellID = a, b, c
 		local kind = GatherKind(spellID)
-		if kind and type(target) == "string" and target ~= "" and not ns.issecret(target) then
-			pending[castID or 0] = { name = target, kind = kind }
+		if kind then
+			local ok = type(target) == "string" and target ~= "" and not ns.issecret(target)
+			if castID and ns.issecret(castID) then castID = nil end
+			pending[castID or 0] = { name = ok and target or nil, kind = kind }
 		end
 	else
 		-- unit, cast id, spell id
 		local castID = a
-		local p = pending[castID or 0]
+		if castID and ns.issecret(castID) then castID = nil end
+		local p = pending[castID or 0] or (next(pending) and GatherKind(b) and select(2, next(pending)))
 		pending[castID or 0] = nil
 		if not p then return end
 		wipe(pending)
@@ -135,9 +166,12 @@ ev:SetScript("OnEvent", function(_, event, unit, a, b, c)
 		if not mapID or ns.issecret(mapID) then return end
 		local x, y = ns.UnitPos(mapID, "player")
 		if not x then return end
-		Remember(mapID, x, y, p.name, p.kind)
-		Count(p.name)
-		if ns.CollectSlow then ns:CollectSlow() end
+		local w = { mapID = mapID, x = x, y = y, kind = p.kind }
+		if p.name then Store(w, p.name) return end
+		waiting = w
+		C_Timer.After(3, function() -- no loot window came: still remember it
+			if waiting == w then waiting = nil; Store(w, KIND_NAME[w.kind]) end
+		end)
 	end
 end)
 
