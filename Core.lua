@@ -58,6 +58,11 @@ ns.defaults = {
 	showTrail = false,
 	trailLength = 200,
 	tooltips = true,
+	nodeLabels = false, -- small names under herb / ore / treasure nodes
+	showNodes = true, -- Overmap's own memory of where you gathered
+	nodeFade = 5, -- minutes a gathered node stays dim
+	showFarm = true, -- farm counter window
+	showRoute = true, -- dotted route between your farm marks
 	-- extras
 	showZoneText = false,
 	showCoords = false,
@@ -105,7 +110,7 @@ ns.presets = {
 		mapAlpha = 0.6, pinAlpha = 0.95, bgAlpha = 0, movingAlpha = 0.85,
 		shape = "OvalSofter", blend = "ADD", desaturate = true, tint = { r = 1, g = 0.72, b = 0.4 },
 		showExplored = true, fogOnly = true, zoom = 1.8, follow = true, clampEdges = false,
-		showTrail = false, showZoneText = false, showCoords = false, strata = "LOW",
+		showZoneText = false, showCoords = false, strata = "LOW",
 	} },
 	{ name = "Overlay", text = "See-through", settings = {
 		source = "map",
@@ -583,12 +588,23 @@ local function SetPinMouse(p)
 	end
 end
 
+-- a small, quiet name under a node icon
+local function MakeLabel(f)
+	local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	l:SetPoint("TOP", f, "BOTTOM", 0, -1)
+	l:SetTextColor(0.9, 0.9, 0.9, 0.75)
+	l:SetShadowOffset(1, -1)
+	l:SetScale(0.85)
+	return l
+end
+
 local function GetPin(i)
 	local p = pinFrames[i]
 	if not p then
 		p = CreateFrame("Frame", nil, pinLayer)
 		p.tex = p:CreateTexture(nil, "ARTWORK")
 		p.tex:SetAllPoints()
+		p.label = MakeLabel(p)
 		p:SetScript("OnEnter", PinEnter)
 		p:SetScript("OnLeave", PinLeave)
 		pinFrames[i] = p
@@ -631,8 +647,15 @@ local function PlacePins()
 				end
 				p:ClearAllPoints()
 				p:SetPoint("CENTER", pinLayer, "TOPLEFT", sx, -sy)
-				p:SetAlpha(e)
+				p:SetAlpha(e * (d.alpha or 1))
 				SetPinMouse(p)
+				local text = d.tag or (db.nodeLabels and d.node and d.title)
+				if text then
+					p.label:SetText(text)
+					p.label:Show()
+				else
+					p.label:Hide()
+				end
 				p:Show()
 			end
 		end
@@ -643,34 +666,46 @@ local function PlacePins()
 	end
 end
 
-local function PlaceTrail()
-	local n = 0
-	local trail = db.showTrail and S.mapID and ns.trail[S.mapID]
+-- Dots on the map: the walked trail (gold, older ones fainter) and the
+-- route between your farm marks (light blue). emit(x, y, r, g, b, alpha, size)
+local function EachDot(mapID, emit)
+	local trail = db.showTrail and ns.trail[mapID]
 	if trail then
 		local count = #trail
-		local size = 5 * db.pinScale
-		for i, pt in ipairs(trail) do
-			local sx, sy = ToScreen(pt[1], pt[2])
-			local e = EdgeFactor(sx, sy)
-			if e > 0.02 then
-				n = n + 1
-				local t = trailTex[n]
-				if not t then
-					t = trailLayer:CreateTexture(nil, "ARTWORK")
-					t:SetTexture(ns.DOT)
-					trailTex[n] = t
-				end
-				t:SetVertexColor(1, 0.85, 0.3)
-				t:SetSize(size, size)
-				t:ClearAllPoints()
-				t:SetPoint("CENTER", trailLayer, "TOPLEFT", sx, -sy)
-				t:SetAlpha(e * (0.25 + 0.75 * i / count))
-				t:Show()
-			end
-		end
+		for i, pt in ipairs(trail) do emit(pt[1], pt[2], 1, 0.85, 0.3, 0.25 + 0.75 * i / count, 1) end
 	end
-	for i = n + 1, #trailTex do trailTex[i]:Hide() end
+	local route = db.showRoute and ns.RouteDots and ns.RouteDots(mapID)
+	if route then
+		for _, pt in ipairs(route) do emit(pt[1], pt[2], 0.35, 0.85, 1, 0.8, 0.8) end
+	end
 end
+
+local dotN, dotSize = 0, 5
+local function EmitMapDot(x, y, r, g, b, a, size)
+	local sx, sy = ToScreen(x, y)
+	local e = EdgeFactor(sx, sy)
+	if e <= 0.02 then return end
+	dotN = dotN + 1
+	local t = trailTex[dotN]
+	if not t then
+		t = trailLayer:CreateTexture(nil, "ARTWORK")
+		t:SetTexture(ns.DOT)
+		trailTex[dotN] = t
+	end
+	t:SetVertexColor(r, g, b)
+	t:SetSize(dotSize * size, dotSize * size)
+	t:ClearAllPoints()
+	t:SetPoint("CENTER", trailLayer, "TOPLEFT", sx, -sy)
+	t:SetAlpha(e * a)
+	t:Show()
+end
+
+local function PlaceTrail()
+	dotN, dotSize = 0, 5 * db.pinScale
+	if S.mapID then EachDot(S.mapID, EmitMapDot) end
+	for i = dotN + 1, #trailTex do trailTex[i]:Hide() end
+end
+ns.EachDot = EachDot
 
 function ns:CollectSlow()
 	wipe(ns.slowPins)
@@ -758,7 +793,7 @@ end
 local slowAcc, fastAcc, mapAcc = 0, 0, 0
 function ns:OnUpdate(elapsed)
 	mapAcc = mapAcc + elapsed
-	if mapAcc > 0.25 then mapAcc = 0; ns:CheckMap() end
+	if mapAcc > 0.25 then mapAcc = 0; ns:CheckMap(); ns:LabelMinimapNodes() end
 	slowAcc = slowAcc + elapsed
 	if slowAcc > 0.5 then slowAcc = 0; ns:CollectSlow() end
 	fastAcc = fastAcc + elapsed
@@ -797,6 +832,7 @@ function ns:OnUpdate(elapsed)
 	ns:UpdatePlayer()
 	ns:Layout()
 	ns:PlaceArrow()
+	ns:PlaceMinimapTrail()
 	if S.pinsDirty then
 		S.pinsDirty = false
 		PlacePins()
@@ -951,10 +987,177 @@ local function IsAddonButton(f)
 	local name = f:GetName()
 	if not name then return false end
 	if name:find("^LibDBIcon10_") then return true end
+	if name:find("^GatherMatePin") then return false end -- node icons, not buttons
 	if not f:IsObjectType("Button") then return false end
 	if BLIZZ_BUTTONS[name] or name:find("^Mini[Mm]ap") or name:find("^Overmap") then return false end
 	local w, h = f:GetSize()
 	return w > 0 and w <= 48 and h > 0 and h <= 48
+end
+
+-- The walked trail on the borrowed minimap. The minimap has its own scale
+-- (yards around you) and may rotate, so the trail's map spots are turned
+-- into yards from you first.
+local worldSize = {}
+local function MapYards(mapID)
+	local c = worldSize[mapID]
+	if c == nil then
+		c = false
+		local w, h
+		if C_Map.GetMapWorldSize then w, h = try(C_Map.GetMapWorldSize, mapID) end
+		if not (w and w > 0) and C_Map.GetWorldPosFromMapPos and CreateVector2D then
+			local _, a = try(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(0, 0))
+			local _, b = try(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(1, 1))
+			if a and b then w, h = abs(a.y - b.y), abs(a.x - b.x) end
+		end
+		if w and h and w > 0 and h > 0 and not issecret(w) then c = { w, h } end
+		worldSize[mapID] = c
+	end
+	return c
+end
+
+-- yards from the middle to the edge, by zoom level, if the game can't say
+ns.MapYards = MapYards
+
+local RADIUS_OUT = { 233.33, 200, 166.67, 133.33, 100, 66.67 }
+local RADIUS_IN = { 150, 120, 90, 60, 40, 25 }
+local function MinimapRadius()
+	if C_Minimap and C_Minimap.GetViewRadius then
+		local r = try(C_Minimap.GetViewRadius)
+		if r and r > 0 then return r end
+	end
+	local z = (Minimap:GetZoom() or 0) + 1
+	local list = (IsIndoors and IsIndoors()) and RADIUS_IN or RADIUS_OUT
+	return list[z] or list[1]
+end
+
+local miniTrail, miniTrailTex, miniIcons = nil, {}, {}
+local mini = { n = 0, px = 0, py = 0, w = 1, h = 1, k = 1, half = 1, rot = false, s = 0, c = 1, size = 5 }
+
+-- map spot -> offset from the minimap's middle, nil when off the minimap
+local function MiniOffset(x, y)
+	local dx, dy = (x - mini.px) * mini.w * mini.k, (y - mini.py) * mini.h * mini.k
+	if mini.rot then dx, dy = dx * mini.c - dy * mini.s, dx * mini.s + dy * mini.c end
+	if abs(dx) < mini.half - 2 and abs(dy) < mini.half - 2 then return dx, dy end
+end
+
+local function EmitMiniDot(x, y, r, g, b, a, size)
+	local dx, dy = MiniOffset(x, y)
+	if not dx then return end
+	mini.n = mini.n + 1
+	local t = miniTrailTex[mini.n]
+	if not t then
+		t = miniTrail:CreateTexture(nil, "OVERLAY")
+		t:SetTexture(ns.DOT)
+		miniTrailTex[mini.n] = t
+	end
+	t:SetVertexColor(r, g, b)
+	t:SetSize(mini.size * size, mini.size * size)
+	t:ClearAllPoints()
+	t:SetPoint("CENTER", miniTrail, "CENTER", dx, -dy)
+	t:SetAlpha(db.pinAlpha * a)
+	t:Show()
+end
+
+-- trail, route, and Overmap's own icons (your nodes, farm marks) on the
+-- borrowed minimap: the game's minimap does not know about them
+function ns:PlaceMinimapTrail()
+	mini.n = 0
+	local icons = 0
+	local mapID = borrowed and S.mapID
+	local size = mapID and MapYards(mapID)
+	local px, py
+	if size then px, py = ns.UnitPos(mapID, "player") end
+	if px then
+		if not miniTrail then
+			miniTrail = CreateFrame("Frame", nil, Minimap)
+			miniTrail:SetAllPoints(Minimap)
+		end
+		miniTrail:SetFrameLevel(Minimap:GetFrameLevel() + 2)
+		mini.px, mini.py, mini.w, mini.h = px, py, size[1], size[2]
+		mini.half = Minimap:GetWidth() / 2
+		mini.k = mini.half / MinimapRadius()
+		mini.rot = GetCVar and GetCVar("rotateMinimap") == "1"
+		if mini.rot then
+			local f = try(GetPlayerFacing) or 0
+			if issecret(f) then f = 0 end
+			mini.s, mini.c = math.sin(f), math.cos(f)
+		end
+		mini.size = 5 * db.pinScale
+		EachDot(mapID, EmitMiniDot)
+
+		for _, d in ipairs(ns.slowPins) do
+			if d.mini then
+				local dx, dy = MiniOffset(d.x, d.y)
+				if dx then
+					icons = icons + 1
+					local p = miniIcons[icons]
+					if not p then
+						p = CreateFrame("Frame", nil, miniTrail)
+						p.tex = p:CreateTexture(nil, "ARTWORK")
+						p.tex:SetAllPoints()
+						p.label = MakeLabel(p)
+						p:SetScript("OnEnter", PinEnter)
+						p:SetScript("OnLeave", PinLeave)
+						miniIcons[icons] = p
+					end
+					if p.data ~= d then
+						p.data = d
+						SetIcon(p.tex, d)
+						local s = (d.size or 16) * db.pinScale * 0.85
+						p:SetSize(s, s)
+						p:SetFrameLevel(miniTrail:GetFrameLevel() + (d.level or 1))
+					end
+					p:ClearAllPoints()
+					p:SetPoint("CENTER", miniTrail, "CENTER", dx, -dy)
+					p:SetAlpha(db.pinAlpha * (d.alpha or 1))
+					SetPinMouse(p)
+					local text = d.tag or (db.nodeLabels and d.node and d.title)
+					if text then
+						p.label:SetText(text)
+						p.label:Show()
+					else
+						p.label:Hide()
+					end
+					p:Show()
+				end
+			end
+		end
+	end
+	for i = mini.n + 1, #miniTrailTex do miniTrailTex[i]:Hide() end
+	for i = icons + 1, #miniIcons do miniIcons[i]:Hide(); miniIcons[i].data = nil end
+end
+
+-- Names under GatherMate2's node icons on the minimap. GatherMate reuses its
+-- icons for other nodes, so the text is set again each time.
+local labeledPins = {}
+function ns:LabelMinimapNodes()
+	local want = borrowed and db.nodeLabels
+	if not want and not next(labeledPins) then return end
+	for _, f in ipairs({ Minimap:GetChildren() }) do
+		local name = f.GetName and f:GetName()
+		if name and name:find("^GatherMatePin") then
+			local title = want and type(f.title) == "string" and f.title or nil
+			if title and not f.overmapLabel then f.overmapLabel = MakeLabel(f) end
+			if f.overmapLabel then
+				f.overmapLabel:SetText(title or "")
+				f.overmapLabel:SetShown(title ~= nil)
+				labeledPins[f] = title and true or nil
+			end
+		end
+	end
+	if not want then
+		for f in pairs(labeledPins) do f.overmapLabel:Hide() end
+		wipe(labeledPins)
+	end
+end
+
+-- The minimap shows its own tooltips (herbs, ore, party members ...) only
+-- while the mouse is over it, so it gets hover but no clicks: clicks still
+-- go to the game world.
+function ns:ApplyMinimapMouse()
+	if not borrowed or not Minimap.SetMouseClickEnabled then return end
+	Minimap:SetMouseClickEnabled(false)
+	Minimap:SetMouseMotionEnabled(db.tooltips and true or false)
 end
 
 local function BorrowMinimap()
@@ -984,6 +1187,7 @@ local function BorrowMinimap()
 	-- click-through, like the rest of the overlay
 	m:EnableMouse(false)
 	m:EnableMouseWheel(false)
+	ns:ApplyMinimapMouse()
 	if db.miniZoom then m:SetZoom(Clamp(db.miniZoom, 0, m:GetZoomLevels() - 1)) end
 	m:SetAlpha(1)
 	miniHolder:SetAlpha(1)
@@ -996,6 +1200,8 @@ local function ReturnMinimap()
 	if not b then return end
 	if InCombatLockdown() and Minimap:IsProtected() then return end
 	borrowed = nil
+	ns:LabelMinimapNodes() -- no names or trail on the normal minimap
+	ns:PlaceMinimapTrail()
 	local m = Minimap
 	db.miniZoom = m:GetZoom()
 	m:SetParent(b.parent)
@@ -1402,6 +1608,8 @@ function ns:SettingChanged(key)
 	elseif key == "keyMode" then
 		ns:SwapOverlayKeyMode()
 	end
+	if key == "tooltips" then ns:ApplyMinimapMouse() end
+	if ns.UpdateFarm then ns:UpdateFarm() end
 	if key:find("^show") or key == "tooltips" then ns:CollectSlow() end
 	S.layoutKey = nil
 	S.pinsDirty = true
@@ -1427,7 +1635,7 @@ local function RecordTrail()
 		local dx, dy = x - last[1], y - last[2]
 		if dx * dx + dy * dy < 0.004 * 0.004 then return end
 	end
-	t[#t + 1] = { x, y }
+	t[#t + 1] = { floor(x * 100000 + 0.5) / 100000, floor(y * 100000 + 0.5) / 100000 }
 	while #t > db.trailLength do table.remove(t, 1) end
 	if mapID == S.mapID then S.pinsDirty = true end
 end
@@ -1607,7 +1815,8 @@ local HELP = {
 	"/om hold <key> - bind a hold-to-show key",
 	"/om mark [1-8] [label] - farm mark (raid icon) at your spot",
 	"/om unmark - remove the nearest mark, /om clearmarks - all on this map",
-	"/om cleartrail - clear the walked trail",
+	"/om cleartrail - clear the walked trail, /om clearnodes - your saved nodes on this map",
+	"/om farm reset - reset the farm counter",
 	"/way x y [label] - waypoint (or /om way ...), /way clear - remove it",
 	"/om reset - default settings, /om center - back to the middle",
 }
@@ -1723,6 +1932,8 @@ SlashCmdList.OVERMAP = function(msg)
 	elseif cmd == "unmark" then ns:RemoveNearestMark()
 	elseif cmd == "clearmarks" then ns:ClearMarks()
 	elseif cmd == "cleartrail" then wipe(ns.trail); S.pinsDirty = true; Print("trail cleared")
+	elseif cmd == "clearnodes" then ns:ClearNodes()
+	elseif cmd == "farm" then ns:ResetFarm()
 	elseif cmd == "reset" then ns:ResetSettings()
 	elseif cmd == "center" then
 		db.point, db.relPoint, db.x, db.y = "CENTER", "CENTER", 0, 30
@@ -1767,6 +1978,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		OvermapDB.settings = OvermapDB.settings or {}
 		OvermapDB.marks = OvermapDB.marks or {}
 		OvermapDB.custom = OvermapDB.custom or {}
+		OvermapDB.trail = OvermapDB.trail or {} -- kept over reloads and logins
+		ns.trail = OvermapDB.trail
 		db = OvermapDB.settings
 		FillDefaults(db, ns.defaults)
 		ns.db = db

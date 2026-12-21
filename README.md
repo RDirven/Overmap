@@ -20,9 +20,19 @@ So it never taints the UI, it works in combat, and your normal map (M) is not ch
 - **Markers**: quests, rares and treasures, points of interest, flight masters, party and raid (class colours),
   your corpse and your map pin. Names show on hover without catching your clicks.
 - **GatherMate2**: if you have it, your saved herb, ore, fishing and treasure spots show on the overlay.
+  Turn on "Node names as labels" to see each node's name under it without hovering.
 - **Waypoints**: `/way 45.2 67.8 ore spot` puts a waypoint on the overlay. It clears itself when you get there.
-- **Farming**: your own farm marks (raid icons with a label, saved per zone) and a walked trail that shows which
-  part of your route you have done.
+- **Farming**:
+  - **Node memory**: every herb and ore you gather is saved and shown, no GatherMate2 needed
+    (`/om clearnodes` removes them on this map).
+  - **Dim after gathering**: a node you just gathered is drawn faint for a few minutes, so you see which spots
+    cannot be back yet.
+  - **Farm counter**: a small window with the nodes of this session, per name and per hour
+    (drag it, right-click or `/om farm reset` to reset).
+  - **Route**: your farm marks (raid icons with a label, saved per zone) joined in the order you placed them,
+    as a dotted loop with numbers. The next mark on your route is bigger.
+  - **Walked trail**: shows which part of your route you have done, kept over reloads.
+  - All of this also shows in minimap mode.
 - **Minimap mode**: shows the game's own minimap big instead of the world map. It works where the world map
   hides your position. Its opacity works through the shape mask
   (in steps of 10%), since the game draws no minimap terrain when the minimap itself is see-through. Switch with `/om mode` or the "Show" option; the wheel and zoom keys zoom the minimap.

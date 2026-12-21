@@ -13,9 +13,14 @@ Overmap draws the map itself instead of reusing the game's world map. That means
 - **Move, resize, zoom, pan**: hold Shift over the map. Otherwise it is fully click-through, so you keep playing.
 - **Follow me**: keeps you centred like a big minimap, with smooth zoom.
 - **Markers**: quests, rares and treasures, points of interest, flight masters, party and raid in class colours, your corpse and your map pin. Hover a marker to see its name.
-- **GatherMate2**: your saved herb, ore, fishing and treasure spots on the overlay.
+- **GatherMate2**: your saved herb, ore, fishing and treasure spots on the overlay, with optional name labels so you see at a glance what is where.
 - **Waypoints**: `/way 45.2 67.8 ore spot`, cleared automatically when you arrive.
-- **Farming tools**: your own farm marks (raid icons with a label, saved per zone) and a trail of where you walked.
+- **Farming tools**, no other addons needed:
+  - **Node memory**: every herb and ore you gather is remembered and shown.
+  - **Dim after gathering**: nodes you just picked fade out for a few minutes, so you know what can't be back yet.
+  - **Farm counter**: nodes this session, per name and per hour.
+  - **Route**: your farm marks joined into a numbered loop, with the next stop highlighted.
+  - **Walked trail**: see which part of your round you have done.
 - **Presets**: Diablo, See-through, Farming and Corner, plus your own saved setups.
 - Optionally hide the minimap while it's open, or hide the overlay in combat.
 

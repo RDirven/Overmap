@@ -352,7 +352,7 @@ end
 
 local function Build()
 	frame = CreateFrame("Frame", "OvermapOptions", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	frame:SetSize(3 * COL_W + 4 * 24, 930)
+	frame:SetSize(3 * COL_W + 4 * 24, 958)
 	frame:SetPoint("CENTER", 0, 0)
 	frame:SetFrameStrata("DIALOG")
 	frame:SetToplevel(true)
@@ -435,6 +435,11 @@ local function Build()
 		Check(frame, "hideInCombat", "Hide in combat"),
 		Check(frame, "showZoneText", "Zone name"),
 		Check(frame, "showCoords", "Coordinates"),
+		Header(frame, "Farming"),
+		Check(frame, "showNodes", "Remember my nodes", "Every herb and ore you gather is saved and shown, also without GatherMate2. /om clearnodes removes them on this map."),
+		Slider(frame, "nodeFade", "Dim after gathering", 0, 30, 1, function(v) return v == 0 and "off" or (v .. " min") end),
+		Check(frame, "showFarm", "Farm counter", "A small window with the nodes you gathered this session and how many per hour. Drag it, right-click to reset."),
+		Check(frame, "showRoute", "Route between farm marks", "Your farm marks in the order you placed them, joined by a dotted loop. The next mark on your route is bigger."),
 	})
 
 	-- Column 3: markers
@@ -454,7 +459,8 @@ local function Build()
 		Check(frame, "showMarks", "Farm marks", "Your own marks: /om mark [1-8] [label] or the key binding."),
 		Check(frame, "showTrail", "Walked trail", "Dots where you walked: handy to see which part of a farm route you did."),
 		Slider(frame, "trailLength", "Trail length", 20, 1000, 10, function(v) return v .. " dots" end),
-		Check(frame, "tooltips", "Marker names on hover"),
+		Check(frame, "tooltips", "Names on hover", "Point at a marker to see its name. Clicks still go to the game."),
+		Check(frame, "nodeLabels", "Node names as labels", "A small name under each herb, ore and treasure node (GatherMate2), so you can see at a glance what is where."),
 		Header(frame, "Minimap buttons"),
 		Check(frame, "buttonBag", "Bag for minimap buttons", "While the minimap is in the overlay or hidden, your addons' minimap buttons sit in a bag you can click open. Drag the bag anywhere."),
 		Slider(frame, "bagScale", "Bag size", 0.5, 2.5, 0.05, mult),

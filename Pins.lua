@@ -195,7 +195,7 @@ local function GatherMateNodes(mapID)
 						local name = GM.GetNameForNode and try(GM.GetNameForNode, GM, nodeType, nodeID)
 						list[#list + 1] = {
 							x = x, y = y, file = textures[nodeID] or ns.DOT,
-							size = 14, level = 2, title = name, desc = nodeType,
+							size = 14, level = 2, title = name, desc = nodeType, node = true,
 						}
 					end
 				end
@@ -206,20 +206,31 @@ local function GatherMateNodes(mapID)
 	return list
 end
 
-P[#P + 1] = { key = "showGatherMate", fn = function(mapID, out)
+P[#P + 1] = { key = "showGatherMate", fn = function(mapID, out, db)
 	-- the cached tables are reused, so pins that did not change keep their icon
-	for _, d in ipairs(GatherMateNodes(mapID)) do out[#out + 1] = d end
+	local own = db and db.showNodes and ns.NearOwnNode
+	for _, d in ipairs(GatherMateNodes(mapID)) do
+		-- Overmap's own node memory already shows this spot (and dims it after gathering)
+		if not (own and own(mapID, d.x, d.y)) then out[#out + 1] = d end
+	end
 end }
 
 -- Your own farm marks (/om mark)
 local ICON_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
-P[#P + 1] = { key = "showMarks", fn = function(mapID, out)
-	for _, m in ipairs(OvermapDB.marks[mapID] or {}) do
+P[#P + 1] = { key = "showMarks", fn = function(mapID, out, db)
+	local marks = OvermapDB.marks[mapID] or {}
+	-- with a route, marks get their number and the next one is bigger
+	local route = db and db.showRoute and #marks >= 2
+	local nxt = route and (ns.routeNext and ns.routeNext[mapID] or 1)
+	for i, m in ipairs(marks) do
+		local isNext = route and i == nxt
 		add(out, m.x, m.y, {
 			file = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (m.icon or 1),
-			size = 16, level = 5,
+			size = isNext and 24 or 16, level = 5, mini = true,
+			tag = route and (isNext and ("|cff66ccff" .. i .. "  next|r") or tostring(i)) or nil,
 			title = m.label or ("Farm mark (" .. (ICON_NAMES[m.icon or 1] or "") .. ")"),
-			desc = ("%.1f, %.1f  -  /om unmark removes the nearest"):format(m.x * 100, m.y * 100),
+			desc = ("%s%.1f, %.1f  -  /om unmark removes the nearest"):format(
+				route and ("Route stop " .. i .. (isNext and ", next" or "") .. ". ") or "", m.x * 100, m.y * 100),
 		})
 	end
 end }
